@@ -63,7 +63,7 @@ dependencies {
 }
 
 tasks.jar {
-    archiveFileName.set("hentaiz-plugin.jar")
+    archiveFileName.set("sang765.jar")
 }
 
 tasks.register<JavaExec>("liveTest") {
@@ -81,7 +81,7 @@ tasks.register<JavaExec>("animeVietSubLiveTest") {
 }
 
 /**
- * Converts the plugin classes to DEX and packs them into dist/hentaiz-plugin.jar.
+ * Converts the plugin classes to DEX and packs them into dist/sang765.jar.
  * Usanami loads plugins through DexClassLoader, so the jar has to contain a
  * classes.dex file at its root.
  */
@@ -141,12 +141,12 @@ abstract class DexJarTask @Inject constructor(
 
 tasks.register<DexJarTask>("dexJar") {
     group = "build"
-    description = "Builds dist/hentaiz-plugin.jar containing classes.dex"
+    description = "Builds dist/sang765.jar containing classes.dex"
     dependsOn(tasks.jar)
     toolClasspath.from(dexTool)
     libraryClasspath.from(dexLibs)
     classesJar.set(tasks.jar.flatMap { it.archiveFile })
-    outputJar.set(layout.projectDirectory.file("dist/hentaiz-plugin.jar"))
+    outputJar.set(layout.projectDirectory.file("dist/sang765.jar"))
     findAndroidJar()?.let { androidJar.set(it) }
 }
 

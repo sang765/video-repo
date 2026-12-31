@@ -6,8 +6,8 @@ Plugin Tsuki mã nguồn mở cho [Usanami](https://github.com/UsagiApp/Usanami)
 
 | Plugin | Nguồn | Loại | Ngôn ngữ | Tệp phát hành |
 | --- | --- | --- | --- | --- |
-| HentaiZ | `hentaiz.taxi` + mirror | Hentai | vi | `hentaiz-plugin.jar` |
-| AnimeVietSub | `animevietsub.zone` | Anime (Tsuki không có `MANGA`) | vi | `hentaiz-plugin.jar` |
+| HentaiZ | `hentaiz.taxi` + mirror | Hentai | vi | `sang765.jar` |
+| AnimeVietSub | `animevietsub.zone` | Anime (Tsuki không có `MANGA`) | vi | `sang765.jar` |
 
 ### HentaiZ
 
@@ -33,10 +33,10 @@ Plugin Tsuki mã nguồn mở cho [Usanami](https://github.com/UsagiApp/Usanami)
 
 ## Cài đặt
 
-Tải `hentaiz-plugin.jar` ở mục [Releases](../../releases/latest), sau đó:
+Tải `sang765.jar` ở mục [Releases](../../releases/latest), sau đó:
 
 1. Mở Usanami → **Cài đặt → Nguồn → Plugin**.
-2. Chọn `hentaiz-plugin.jar` để nhập.
+2. Chọn `sang765.jar` để nhập.
 3. Chọn nguồn **HentaiZ** hoặc **AnimeVietSub** trong danh sách nguồn.
 
 Thủ công (nếu cần): chép jar vào `/data/data/org.draken.usanami/files/plugins/` (bản debug: `org.draken.usanami.debug`), rồi khởi động lại app.
@@ -48,7 +48,7 @@ Yêu cầu: JDK 17. Gradle wrapper tự tải Gradle 8.14.3; các thư viện (U
 ```bash
 ./gradlew liveTest              # 60 kiểm tra HentaiZ với site thật (cần mạng)
 ./gradlew animeVietSubLiveTest  # 57 kiểm tra AnimeVietSub với site thật (cần mạng)
-./gradlew dexJar                # build classes rồi D8 → dist/hentaiz-plugin.jar
+./gradlew dexJar                # build classes rồi D8 → dist/sang765.jar
 ./gradlew clean dexJar  # build sạch
 ```
 
@@ -66,7 +66,7 @@ src/main/kotlin/tsuki/site/vi/AnimeVietSubParser.kt     parser AnimeVietSub
 src/test/kotlin/tsuki/site/vi/HentaiZLiveTest.kt        test sống HentaiZ với MediaLoaderContext giả lập
 src/test/kotlin/tsuki/site/vi/AnimeVietSubLiveTest.kt   test sống AnimeVietSub
 .github/workflows/release.yml                          release tự động cho nhánh main
-dist/hentaiz-plugin.jar                                kết quả build (không commit), chứa cả hai parser
+dist/sang765.jar                                kết quả build (không commit), chứa cả hai parser
 ```
 
 ## Release
@@ -77,7 +77,7 @@ Mỗi lần push lên `main`:
 
 1. Cài JDK 17, chạy `./gradlew dexJar`.
 2. Tính tag `v<version>-main.<số commit>` (ví dụ `v1.0.0-main.12`).
-3. Tạo GitHub Release mới (hoặc cập nhật asset nếu tag đã tồn tại) kèm `hentaiz-plugin.jar`.
+3. Tạo GitHub Release mới (hoặc cập nhật asset nếu tag đã tồn tại) kèm `sang765.jar`.
 
 Quyền cần thiết: `contents: write` (đã khai báo trong workflow, dùng `GITHUB_TOKEN` mặc định, không cần secret thêm).
 
