@@ -1,6 +1,6 @@
 # usanami-plugins
 
-Plugin Tsuki mã nguồn mở cho [Usanami](https://github.com/UsagiApp/Usanami) (package `tsuki.*`, tương thích Unm-Tsuki 1.0.3).
+Plugin Tsuki mã nguồn mở cho [Usanami](https://github.com/UsagiApp/Usanami) (package `tsuki.*`, tương thích Unm-Tsuki 1.1.0).
 
 ## Danh sách plugin
 
@@ -29,6 +29,7 @@ Plugin Tsuki mã nguồn mở cho [Usanami](https://github.com/UsagiApp/Usanami)
 - **Chi tiết**: tiêu đề, tên thay thế (`h2.SubTitle`), poster (`/poster/`), banner (`/big_banner/`), mô tả, rating (thang 10 → 0..1), thể loại, đạo diễn, trạng thái (`Full`/`Hoàn thành` → `FINISHED`, `đang chiếu`/`Cập nhật` → `ONGOING`...).
 - **Danh sách tập**: tải `xem-phim.html` của phim (fallback về link tập trên trang phim), gộp mọi nhóm server, khử trùng theo URL và theo số tập, sắp xếp tăng dần (tập không rõ số xếp cuối). Hỗ trợ cả phim lẻ (`Tập Full`).
 - **Nguồn phát**: đọc `window.PLAYER_DATA` (link trực tiếp hoặc URL iframe/embed), gọi `/ajax/player` (hash + id), thử các server dự phòng `/ajax/player` (`backup=1`, `backuplinks=1`), và best-effort dò URL `.m3u8`/`.mp4`/`.mpd` trong trang embed (tối đa 3 ứng viên, timeout 8 giây). Phơi nguồn qua cả `getVideoSources` lẫn `getPages`/`getPageUrl`.
+- **Đổi server**: `getVideoServers(episode)` liệt kê các server trong danh sách dự phòng của tập (ví dụ `DU`, `DU #2`, `HDX(ADS)`; id dạng `data-id:data-sv:data-play`, mặc định `0:0:api`) và cache danh sách 5 phút. `getVideoSources(episode, serverId)` / `getPages(episode, serverId)` gọi `/ajax/player` với đúng server được chọn; `serverId = null` giữ luồng chính → dự phòng như cũ. App dùng API này để hiện nút chọn server khi có từ 2 server trở lên và ghi nhớ lựa chọn theo nguồn.
 - **Giới hạn**: phần lớn tập trả về player iframe bên thứ ba (`storage.googleapiscdn.com`, `abyssplayer.com`) có Cloudflare Turnstile và proof phiên WASM (`avs-core`), không thể vượt qua từ plugin OkHttp. Khi đó `getVideoSources` trả danh sách rỗng (không trả URL iframe/embed như thể là link phát được). Chưa xác minh phát được luồng thật nào.
 
 ## Cài đặt
@@ -43,11 +44,11 @@ Thủ công (nếu cần): chép jar vào `/data/data/org.draken.usanami/files/p
 
 ## Phát triển
 
-Yêu cầu: JDK 17. Gradle wrapper tự tải Gradle 8.14.3; các thư viện (Unm-Tsuki 1.0.3 qua JitPack, jsoup, okhttp, coroutines, org.json) do Gradle quản lý.
+Yêu cầu: JDK 17. Gradle wrapper tự tải Gradle 8.14.3; các thư viện (Unm-Tsuki 1.1.0 qua JitPack, jsoup, okhttp, coroutines, org.json) do Gradle quản lý. Khi có checkout `../Unm-Tsuki` cạnh repo này, build tự dùng nó; truyền `-PuseJitPackTsuki=true` để buộc lấy bản JitPack.
 
 ```bash
 ./gradlew liveTest              # 60 kiểm tra HentaiZ với site thật (cần mạng)
-./gradlew animeVietSubLiveTest  # 57 kiểm tra AnimeVietSub với site thật (cần mạng)
+./gradlew animeVietSubLiveTest  # 74 kiểm tra AnimeVietSub với site thật (cần mạng)
 ./gradlew dexJar                # build classes rồi D8 → dist/sang765.jar
 ./gradlew clean dexJar  # build sạch
 ```

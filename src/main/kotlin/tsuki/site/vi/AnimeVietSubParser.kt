@@ -31,6 +31,7 @@ import tsuki.model.MediaState
 import tsuki.model.MediaTag
 import tsuki.model.RATING_UNKNOWN
 import tsuki.model.SortOrder
+import tsuki.model.VideoServer
 import tsuki.model.VideoSource
 import tsuki.util.attrOrNull
 import tsuki.util.await
@@ -96,6 +97,9 @@ public class AnimeVietSubParser(context: MediaLoaderContext) : PagedMediaParser(
 
 	private val genresCache = AtomicReference<List<Pair<String, String>>?>(null)
 	private val genresMutex = Mutex()
+
+	private val serverListCache = HashMap<String, CachedServerList>()
+	private val serverListCacheLock = Any()
 
 	// region list
 
@@ -362,9 +366,35 @@ public class AnimeVietSubParser(context: MediaLoaderContext) : PagedMediaParser(
 
 	// region video
 
-	override suspend fun getVideoSources(episode: Episode): List<VideoSource> {
+	override suspend fun getVideoServers(episode: Episode): List<VideoServer> {
 		val episodeUrl = resolveUrl(episode.url) ?: return emptyList()
-		return attempt { resolveVideoSources(episodeUrl) }.orEmpty()
+		return attempt {
+			val episodeId = resolveEpisodeId(episodeUrl) ?: return@attempt emptyList()
+			val servers = loadBackupServers(episodeId, episodeUrl)
+			val defaultId = servers.firstOrNull { it.id == DEFAULT_SERVER_ID }?.id
+				?: servers.firstOrNull()?.id
+			servers.map { server ->
+				VideoServer(
+					id = server.id,
+					name = server.name,
+					default = server.id == defaultId,
+				)
+			}
+		}.orEmpty()
+	}
+
+	override suspend fun getVideoSources(episode: Episode): List<VideoSource> =
+		getVideoSources(episode, null)
+
+	override suspend fun getVideoSources(episode: Episode, serverId: String?): List<VideoSource> {
+		val episodeUrl = resolveUrl(episode.url) ?: return emptyList()
+		return attempt {
+			if (serverId == null) {
+				resolveVideoSources(episodeUrl)
+			} else {
+				resolveVideoSourcesForServer(episodeUrl, serverId)
+			}
+		}.orEmpty()
 	}
 
 	private suspend fun resolveVideoSources(episodeUrl: HttpUrl): List<VideoSource> {
@@ -412,6 +442,36 @@ public class AnimeVietSubParser(context: MediaLoaderContext) : PagedMediaParser(
 			if (probed.isNotEmpty()) {
 				return buildSources(probed, thumbnail)
 			}
+		}
+		return emptyList()
+	}
+
+	private suspend fun resolveVideoSourcesForServer(
+		episodeUrl: HttpUrl,
+		serverId: String,
+	): List<VideoSource> {
+		val html = fetchPage(episodeUrl, referer = urlBuilder().build().toString()) ?: return emptyList()
+		val doc = Jsoup.parse(html, episodeUrl.toString())
+		val thumbnail = doc.selectFirst("meta[property=og:image]")
+			?.attrOrNull("content")
+			?.let { normalizeUrl(it, episodeUrl) }
+		val episodeId = episodeIdFromUrl(episodeUrl) ?: episodeIdFromHtml(html) ?: return emptyList()
+		val server = loadBackupServers(episodeId, episodeUrl)
+			.firstOrNull { it.id == serverId }
+			?: return emptyList()
+		val direct = LinkedHashMap<String, String>()
+		val candidates = LinkedHashSet<String>()
+		postAjaxPlayer(server.toForm(), episodeUrl)?.let { json ->
+			consumePlayerResponse(json, episodeUrl, direct, candidates)
+		}
+		if (direct.isNotEmpty()) {
+			return buildSources(direct, thumbnail)
+		}
+		val tried = HashSet<String>()
+		val probed = LinkedHashMap<String, String>()
+		probeCandidates(candidates, tried, episodeUrl, probed)
+		if (probed.isNotEmpty()) {
+			return buildSources(probed, thumbnail)
 		}
 		return emptyList()
 	}
@@ -479,23 +539,70 @@ public class AnimeVietSubParser(context: MediaLoaderContext) : PagedMediaParser(
 		direct: MutableMap<String, String>,
 		candidates: MutableSet<String>,
 	) {
-		val listJson = postAjaxPlayer(linkedMapOf("episodeId" to episodeId, "backup" to "1"), referer) ?: return
-		val html = listJson.stringOrNull("html") ?: return
-		val servers = Jsoup.parse(html, referer.toString()).select("a[data-href]")
-		for (server in servers) {
-			val link = server.attrOrNull("data-href") ?: continue
-			val form = linkedMapOf(
-				"link" to link,
-				"play" to server.attrOrNull("data-play").orEmpty(),
-				"id" to server.attrOrNull("data-id").orEmpty(),
-				"sv" to (server.attrOrNull("data-sv") ?: "0"),
-				"backuplinks" to "1",
-			)
-			val response = postAjaxPlayer(form, referer) ?: continue
+		for (server in loadBackupServers(episodeId, referer)) {
+			val response = postAjaxPlayer(server.toForm(), referer) ?: continue
 			consumePlayerResponse(response, referer, direct, candidates)
 			if (direct.isNotEmpty()) return
 		}
 	}
+
+	private suspend fun loadBackupServers(episodeId: String, referer: HttpUrl): List<BackupServer> {
+		val now = System.currentTimeMillis()
+		synchronized(serverListCacheLock) {
+			serverListCache[episodeId]?.let { cached ->
+				if (now - cached.at < SERVER_CACHE_TTL_MS) return cached.servers
+				serverListCache.remove(episodeId)
+			}
+		}
+		val listJson = postAjaxPlayer(linkedMapOf("episodeId" to episodeId, "backup" to "1"), referer)
+			?: return emptyList()
+		val html = listJson.stringOrNull("html") ?: return emptyList()
+		val anchors = Jsoup.parse(html, referer.toString()).select("a[data-href]")
+		val result = LinkedHashMap<String, BackupServer>()
+		for (anchor in anchors) {
+			val link = anchor.attrOrNull("data-href")?.trim().orEmpty()
+			if (link.isEmpty()) continue
+			val play = anchor.attrOrNull("data-play")?.trim().orEmpty()
+			val dataId = anchor.attrOrNull("data-id")?.trim().orEmpty()
+			val sv = anchor.attrOrNull("data-sv")?.trim()?.takeIf { it.isNotEmpty() } ?: "0"
+			val id = "$dataId:$sv:$play"
+			val name = anchor.text().trim().ifEmpty { "Server" }
+			result.putIfAbsent(
+				id,
+				BackupServer(
+					id = id,
+					name = name,
+					link = link,
+					play = play,
+					dataId = dataId,
+					sv = sv,
+				),
+			)
+		}
+		val servers = result.values.toList()
+		if (servers.isNotEmpty()) {
+			synchronized(serverListCacheLock) {
+				if (serverListCache.size >= MAX_CACHED_SERVERS && episodeId !in serverListCache) {
+					serverListCache.entries.minByOrNull { it.value.at }?.key?.let { serverListCache.remove(it) }
+				}
+				serverListCache[episodeId] = CachedServerList(now, servers)
+			}
+		}
+		return servers
+	}
+
+	private suspend fun resolveEpisodeId(episodeUrl: HttpUrl): String? {
+		episodeIdFromUrl(episodeUrl)?.let { return it }
+		val html = attempt { fetchPage(episodeUrl, referer = urlBuilder().build().toString()) } ?: return null
+		return episodeIdFromHtml(html)
+	}
+
+	private fun episodeIdFromUrl(url: HttpUrl): String? =
+		EPISODE_URL_ID_REGEX.find(url.encodedPath)?.groupValues?.get(1)
+
+	private fun episodeIdFromHtml(html: String): String? =
+		EP_ID_REGEX.find(html)?.groupValues?.get(1)
+			?: FILM_EPISODE_ID_REGEX.find(html)?.groupValues?.get(1)
 
 	private suspend fun probeCandidates(
 		candidates: Collection<String>,
@@ -566,8 +673,10 @@ public class AnimeVietSubParser(context: MediaLoaderContext) : PagedMediaParser(
 	 * [getPageUrl] rather than [getVideoSources] directly, so expose every
 	 * [VideoSource] as a page.
 	 */
-	override suspend fun getPages(episode: Episode): List<MediaPage> {
-		return getVideoSources(episode).map { video ->
+	override suspend fun getPages(episode: Episode): List<MediaPage> = getPages(episode, null)
+
+	override suspend fun getPages(episode: Episode, serverId: String?): List<MediaPage> =
+		getVideoSources(episode, serverId).map { video ->
 			MediaPage(
 				id = video.id,
 				url = video.url,
@@ -576,7 +685,6 @@ public class AnimeVietSubParser(context: MediaLoaderContext) : PagedMediaParser(
 				subtitles = video.subtitles,
 			)
 		}
-	}
 
 	override suspend fun getPageUrl(page: MediaPage): String = page.url.toAbsoluteUrl(domain)
 
@@ -762,6 +870,25 @@ public class AnimeVietSubParser(context: MediaLoaderContext) : PagedMediaParser(
 
 	private data class RawEpisode(val path: String, val number: Float, val titleAttr: String, val text: String)
 
+	private data class BackupServer(
+		val id: String,
+		val name: String,
+		val link: String,
+		val play: String,
+		val dataId: String,
+		val sv: String,
+	) {
+		fun toForm(): Map<String, String> = linkedMapOf(
+			"link" to link,
+			"play" to play,
+			"id" to dataId,
+			"sv" to sv,
+			"backuplinks" to "1",
+		)
+	}
+
+	private data class CachedServerList(val at: Long, val servers: List<BackupServer>)
+
 	private companion object {
 		const val PAGE_SIZE = 30
 		const val MAX_FETCH_ATTEMPTS = 4
@@ -769,6 +896,9 @@ public class AnimeVietSubParser(context: MediaLoaderContext) : PagedMediaParser(
 		const val MAX_EMBED_CANDIDATES = 3
 		const val AJAX_TIMEOUT_MS = 15_000L
 		const val EMBED_TIMEOUT_MS = 8_000L
+		const val SERVER_CACHE_TTL_MS = 5 * 60_000L
+		const val MAX_CACHED_SERVERS = 16
+		const val DEFAULT_SERVER_ID = "0:0:api"
 
 		const val FORMAT_HLS = "hls"
 		const val FORMAT_MP4 = "mp4"
@@ -795,6 +925,7 @@ public class AnimeVietSubParser(context: MediaLoaderContext) : PagedMediaParser(
 
 		val GENRE_SLUG_REGEX = Regex("[a-z0-9-]+")
 		val EP_HASH_REGEX = Regex("""window\._epHash\s*=\s*['"]([^'"]*)['"]""")
+		val EPISODE_URL_ID_REGEX = Regex("""-(\d+)\.html$""")
 		val EP_ID_REGEX = Regex("""window\._epID\s*=\s*(\d+)""")
 		val FILM_EPISODE_ID_REGEX = Regex("""filmInfo\.episodeID\s*=\s*parseInt\(\s*['"](\d+)['"]\s*\)""")
 		val EPISODE_NUMBER_REGEX = Regex("""(?:Tập|Tap|Episode)\s*(\d+(?:[.,]\d+)?)""", RegexOption.IGNORE_CASE)

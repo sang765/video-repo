@@ -233,6 +233,35 @@ fun main(): Unit = runBlocking {
 	avsCheck("getPageUrl returns http url", pages.all { parser.getPageUrl(it).startsWith("https://") || parser.getPageUrl(it).startsWith("http://") })
 	avsCheck("getPageUrl matches source url", pages.zip(sources).all { (page, source) -> parser.getPageUrl(page) == source.url })
 
+	println("\n-- video servers: Ao no Hako ep 10 --")
+	val serversResult = runCatching { parser.getVideoServers(ep10) }
+	avsCheck("getVideoServers does not throw", serversResult.isSuccess, "${serversResult.exceptionOrNull()}")
+	val servers = serversResult.getOrNull().orEmpty()
+	avsCheck("getVideoServers returns servers", servers.isNotEmpty(), "${servers.size} servers")
+	avsCheck(
+		"server ids are unique",
+		servers.map { it.id }.toSet().size == servers.size,
+		servers.joinToString { "${it.name}=${it.id}" },
+	)
+	avsCheck("server names are not blank", servers.all { it.name.isNotBlank() })
+	avsCheck("exactly one default server", servers.count { it.default } == 1, servers.joinToString { "${it.name}:${it.default}" })
+	avsCheck("default server is DU (0:0:api)", servers.firstOrNull { it.default }?.id == "0:0:api", servers.firstOrNull { it.default }?.id.orEmpty())
+	servers.forEach { println("    server: ${it.name} id=${it.id} default=${it.default}") }
+	servers.forEach { server ->
+		val serverPages = runCatching { parser.getPages(ep10, server.id) }
+		avsCheck("pages for server ${server.name} does not throw", serverPages.isSuccess, "${serverPages.exceptionOrNull()}")
+		val serverSources = runCatching { parser.getVideoSources(ep10, server.id) }
+		avsCheck("sources for server ${server.name} does not throw", serverSources.isSuccess, "${serverSources.exceptionOrNull()}")
+		avsCheck(
+			"sources for server ${server.name} are empty or http urls",
+			serverSources.getOrNull().orEmpty().all { it.url.startsWith("https://") || it.url.startsWith("http://") },
+			"${serverSources.getOrNull()?.size} sources",
+		)
+	}
+	val unknownServerResult = runCatching { parser.getVideoSources(ep10, "unknown-server-id") }
+	avsCheck("unknown server id does not throw", unknownServerResult.isSuccess, "${unknownServerResult.exceptionOrNull()}")
+	avsCheck("unknown server id returns empty", unknownServerResult.getOrNull().isNullOrEmpty(), "${unknownServerResult.getOrNull()?.size} sources")
+
 	println("\n-- video sources: Conan episode --")
 	val conanEp = conanEpisodes.firstOrNull { it.number >= 1000f } ?: conanEpisodes.firstOrNull()
 	val conanSources = runCatching { conanEp?.let { parser.getVideoSources(it) }.orEmpty() }
