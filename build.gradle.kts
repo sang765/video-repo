@@ -70,7 +70,7 @@ tasks.register<JavaExec>("liveTest") {
     group = "verification"
     description = "Runs HentaiZ parser against the live website"
     classpath = sourceSets["test"].runtimeClasspath
-    mainClass.set("tsuki.site.all.HentaiZLiveTestKt")
+    mainClass.set("tsuki.site.vi.HentaiZLiveTestKt")
 }
 
 /**

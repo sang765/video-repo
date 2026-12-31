@@ -42,7 +42,7 @@ Yêu cầu: JDK 17. Gradle wrapper tự tải Gradle 8.14.3; các thư viện (U
 
 - `dexJar` dùng R8/D8 8.13.25 (lấy từ Google Maven qua Gradle) và `android.jar` trong `$ANDROID_HOME`/`$ANDROID_SDK_ROOT` hoặc `~/Android/Sdk` (có thể chỉ định `ANDROID_JAR=/path/to/android.jar`). Nếu không tìm thấy `android.jar`, D8 vẫn chạy nhưng chỉ cảnh báo thiếu thư viện nền.
 - Plugin **không** đóng gói các thư viện phụ thuộc (kotlin-stdlib, jsoup, okhttp, coroutines, org.json...) vì app đã cung cấp lúc chạy.
-- `PluginClassLoader` của Usanami ủy quyền các lớp `tsuki.*` cho app; plugin chỉ đóng gói những lớp Tsuki không có trong AAR: `tsuki.MangaParserFactoryKt`, `tsuki.model.MangaParserSource`, `tsuki.site.all.HentaiZParser*`.
+- `PluginClassLoader` của Usanami ủy quyền các lớp `tsuki.*` cho app; plugin chỉ đóng gói những lớp Tsuki không có trong AAR: `tsuki.MangaParserFactoryKt`, `tsuki.model.MangaParserSource`, `tsuki.site.vi.HentaiZParser*`.
 
 ### Cấu trúc
 

@@ -2,7 +2,7 @@ package tsuki
 
 import tsuki.core.MediaParserWrapper
 import tsuki.model.MangaParserSource
-import tsuki.site.all.HentaiZParser
+import tsuki.site.vi.HentaiZParser
 
 public fun MangaParserSource.newParser(context: MediaLoaderContext): MediaParser = when (this) {
 	MangaParserSource.HENTAIZ -> HentaiZParser(context)

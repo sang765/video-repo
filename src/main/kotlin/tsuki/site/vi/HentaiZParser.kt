@@ -1,4 +1,4 @@
-package tsuki.site.all
+package tsuki.site.vi
 
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
