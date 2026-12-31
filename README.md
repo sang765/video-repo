@@ -16,8 +16,9 @@ Plugin Tsuki mã nguồn mở cho [Usanami](https://github.com/UsagiApp/Usanami)
 - **Chi tiết**: tiêu đề, mô tả và thời lượng từ JSON-LD `VideoObject`, tag từ `/genres/`, studio từ `/studios/`, ảnh bìa `og:image`, ngày đăng, tên thay thế (`alternativeTitles`).
 - **Danh sách tập**: remote `getSeriesEpisodes` (giải mã định dạng devalue), fallback về tập hiện tại nếu remote lỗi.
 - **Nguồn phát**: trích `playlistUrl` (m3u8/HLS) từ payload SvelteKit; ưu tiên AVC trước HEVC, chất lượng cao trước (720p → 480p), kèm thumbnail.
+- **Tập cũ chỉ có bản nhúng**: khi không có `playlistUrl`, parser gọi remote `getEpisodeEmbedUrl`, lấy UUID từ player `x.haiten.org`, tải tài liệu mã hóa AES-CTR từ `x.mimix.cc/watch/{uuid}` (khóa SHA-256 của UUID), giải mã để lấy `segmentDomains` rồi đọc `master.m3u8` và tách từng chất lượng (1080p/720p/480p...).
 - **Bộ lọc thể loại**: lấy `allGenres` (72 thể loại) từ payload trang watch, cache trong bộ nhớ; fallback JSON-LD `/genres/`.
-- **Giới hạn**: tập cũ chỉ có bản nhúng (`livexPlayback: null`, `hasEmbed: true`, ví dụ `ore-no-yubi-...-1`) trả về danh sách nguồn rỗng, do player `x.haiten.org` → `x.mimix.cc` tải luồng động qua JS/SPA + blob.
+- **Giới hạn**: tập nhúng dùng `streamType: "tiktok"` sẽ thử `master_tiktok.m3u8`; nếu CDN chặn hoặc đổi định dạng mã hóa thì parser trả về danh sách rỗng thay vì lỗi.
 
 ## Cài đặt
 

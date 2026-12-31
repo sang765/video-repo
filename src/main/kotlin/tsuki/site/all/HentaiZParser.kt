@@ -32,11 +32,15 @@ import tsuki.util.generateUid
 import tsuki.util.parseRaw
 import tsuki.util.toAbsoluteUrl
 import tsuki.util.urlBuilder
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.EnumSet
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.atomic.AtomicReference
+import javax.crypto.Cipher
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * Parser for HentaiZ (hentaiz.taxi and mirrors).
@@ -423,32 +427,165 @@ public class HentaiZParser(context: MediaLoaderContext) : PagedMediaParser(
 			.map { it.toAbsoluteUrl(domain) }
 			.distinct()
 			.toList()
+		if (urls.isNotEmpty()) {
+			return buildPlaylistSources(urls, thumbnail)
+		}
+		return runCatching { fetchEmbedSources(watchUrl, html, thumbnail) }.getOrNull().orEmpty()
+	}
+
+	private fun buildPlaylistSources(urls: List<String>, thumbnail: String?): List<VideoSource> {
 		return urls
 			.map { url ->
 				val fileName = url.substringBefore('?').substringAfterLast('/')
 				val quality = parseQuality(fileName)
 				val codecRank = if (fileName.contains("hevc", ignoreCase = true)) 1 else 0
 				Triple(
-					VideoSource(
-						id = generateUid(source, url),
-						url = url,
-						quality = quality,
-						format = FORMAT_HLS,
-						thumbnail = thumbnail,
-						source = source,
-					),
-					quality.toIntOrNull() ?: 0,
+					sourceOf(url, quality, thumbnail),
+					qualityRank(quality),
 					codecRank,
 				)
 			}
-			.sortedWith(
-				compareByDescending<Triple<VideoSource, Int, Int>> { it.second }
-					.thenBy { it.third },
-			)
+			.sortedWith(VIDEO_SOURCE_ORDER)
 			.map { it.first }
 	}
 
+	private fun sourceOf(url: String, quality: String, thumbnail: String?): VideoSource = VideoSource(
+		id = generateUid(source, url),
+		url = url,
+		quality = quality,
+		format = FORMAT_HLS,
+		thumbnail = thumbnail,
+		source = source,
+	)
+
+	// endregion
+
+	// region embed fallback
+
+	/**
+	 * Older episodes have no LiveX playlist and only expose an embed player on
+	 * x.haiten.org. That player fetches an AES-CTR encrypted JSON document from
+	 * x.mimix.cc with the raw HLS master URL on one of its segment domains.
+	 */
+	private suspend fun fetchEmbedSources(
+		watchUrl: String,
+		html: String,
+		thumbnail: String?,
+	): List<VideoSource> {
+		val publicId = EPISODE_PUBLIC_ID_REGEX.find(html)
+			?.groupValues
+			?.get(1)
+			?.let(::unescapeJsString)
+			?.takeIf { it.isNotBlank() }
+			?: return emptyList()
+		val embedUrl = fetchEpisodeEmbedUrl(publicId, watchUrl) ?: return emptyList()
+		val videoId = runCatching { embedUrl.toHttpUrl().queryParameter("v") }.getOrNull()
+			?.takeIf { it.isNotBlank() }
+			?: return emptyList()
+		val encrypted = fetchText("$EMBED_STREAM_API/watch/$videoId".toHttpUrl(), referer = EMBED_REFERER)
+		val streamData = decodeEmbedStreamData(encrypted, videoId) ?: return emptyList()
+		val segmentDomain = streamData.optJSONArray("segmentDomains")
+			?.optString(0)
+			?.trim()
+			?.trimEnd('/')
+			?.takeIf { it.isNotEmpty() }
+			?: return emptyList()
+		val masterFile = if (streamData.optString("streamType") == "tiktok") {
+			"master_tiktok.m3u8"
+		} else {
+			"master.m3u8"
+		}
+		val masterUrl = "$segmentDomain/$videoId/$masterFile"
+		val masterBody = runCatching {
+			fetchText(masterUrl.toHttpUrl(), referer = EMBED_REFERER)
+		}.getOrNull().orEmpty()
+		val variants = parseMasterPlaylist(masterUrl, masterBody)
+		if (variants.isEmpty()) {
+			return listOf(sourceOf(masterUrl, DEFAULT_QUALITY, thumbnail))
+		}
+		return variants
+			.map { (url, quality, codecRank) ->
+				Triple(sourceOf(url, quality, thumbnail), qualityRank(quality), codecRank)
+			}
+			.sortedWith(VIDEO_SOURCE_ORDER)
+			.map { it.first }
+	}
+
+	private suspend fun fetchEpisodeEmbedUrl(publicId: String, referer: String): String? {
+		val payloadJson = "[[\"__skrao\",1],{\"episodeId\":2}," + JSONObject.quote(publicId) + "]"
+		val payload = encodeBase64Url(payloadJson.toByteArray(Charsets.UTF_8))
+		val url = urlBuilder()
+			.addPathSegments("_app/remote/$REMOTE_SERIES_FUNCTION/getEpisodeEmbedUrl")
+			.addQueryParameter("payload", payload)
+			.build()
+		val raw = fetchText(url, referer = referer)
+		val response = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+		if (response.optString("type") != "result") return null
+		val decoded = decodeDevalue(response.optString("data")) as? Map<*, *> ?: return null
+		return (decoded["embedUrl"] as? String)?.takeIf { it.isNotBlank() }
+	}
+
+	private fun decodeEmbedStreamData(raw: String, keyText: String): JSONObject? {
+		val text = raw.trim()
+		val separator = text.indexOf(':')
+		if (separator <= 0) return null
+		val iv = hexToBytes(text.substring(0, separator)) ?: return null
+		val cipherText = hexToBytes(text.substring(separator + 1).trim()) ?: return null
+		val key = MessageDigest.getInstance("SHA-256").digest(keyText.toByteArray(Charsets.UTF_8))
+		val cipher = Cipher.getInstance("AES/CTR/NoPadding")
+		cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
+		val plain = cipher.doFinal(cipherText)
+		return runCatching { JSONObject(String(plain, Charsets.UTF_8)) }.getOrNull()
+	}
+
+	private fun hexToBytes(hex: String): ByteArray? {
+		if (hex.isEmpty() || hex.length % 2 != 0) return null
+		val result = ByteArray(hex.length / 2)
+		for (i in result.indices) {
+			val hi = Character.digit(hex[i * 2], 16)
+			val lo = Character.digit(hex[i * 2 + 1], 16)
+			if (hi < 0 || lo < 0) return null
+			result[i] = ((hi shl 4) or lo).toByte()
+		}
+		return result
+	}
+
+	private fun parseMasterPlaylist(masterUrl: String, body: String): List<Triple<String, String, Int>> {
+		if (body.isBlank()) return emptyList()
+		val base = runCatching { masterUrl.toHttpUrl() }.getOrNull() ?: return emptyList()
+		val result = ArrayList<Triple<String, String, Int>>()
+		var pendingHeight = 0
+		var pendingCodecRank = 0
+		var hasPending = false
+		for (line in body.lineSequence()) {
+			val trimmed = line.trim()
+			if (trimmed.isEmpty()) continue
+			if (trimmed.startsWith("#EXT-X-STREAM-INF:", ignoreCase = true)) {
+				val attrs = trimmed.substringAfter(':')
+				pendingHeight = RESOLUTION_REGEX.find(attrs)
+					?.groupValues
+					?.get(2)
+					?.toIntOrNull()
+					?: 0
+				val codecs = CODECS_REGEX.find(attrs)?.groupValues?.get(1).orEmpty()
+				pendingCodecRank = if (codecs.contains("hvc1", true) || codecs.contains("hev1", true)) 1 else 0
+				hasPending = true
+				continue
+			}
+			if (trimmed.startsWith("#")) continue
+			if (!hasPending) continue
+			val variantUrl = runCatching { base.resolve(trimmed)?.toString() }.getOrNull() ?: continue
+			val quality = if (pendingHeight > 0) pendingHeight.toString() + "p" else DEFAULT_QUALITY
+			result.add(Triple(variantUrl, quality, pendingCodecRank))
+			hasPending = false
+		}
+		return result
+	}
+
 	override suspend fun getVideoUrl(page: VideoSource): String = page.url.toAbsoluteUrl(domain)
+
+	private fun qualityRank(quality: String): Int =
+		quality.removeSuffix("p").removeSuffix("P").toIntOrNull() ?: 0
 
 	private fun parseQuality(fileName: String): String {
 		QUALITY_FILENAME_REGEX.find(fileName)?.let { match ->
@@ -602,11 +739,20 @@ public class HentaiZParser(context: MediaLoaderContext) : PagedMediaParser(
 		const val FORMAT_HLS = "hls"
 		const val DEFAULT_QUALITY = "720p"
 		const val MAX_ALT_TITLES_LENGTH = 4000
+		val VIDEO_SOURCE_ORDER: Comparator<Triple<VideoSource, Int, Int>> =
+			compareBy<Triple<VideoSource, Int, Int>> { it.third }
+				.thenByDescending { it.second }
+
+		const val EMBED_STREAM_API = "https://x.mimix.cc"
+		const val EMBED_REFERER = "https://x.haiten.org/"
 		const val MOBILE_USER_AGENT =
 			"Mozilla/5.0 (Linux; Android 12; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
 		val WHITESPACE_REGEX = Regex("\\s+")
 		val PLAYLIST_URL_REGEX = Regex("playlistUrl\\s*[:=]\\s*\"([^\"]+)\"")
+		val EPISODE_PUBLIC_ID_REGEX = Regex("episode\\s*:\\s*\\{\\s*id\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
+		val RESOLUTION_REGEX = Regex("RESOLUTION=(\\d+)x(\\d+)")
+		val CODECS_REGEX = Regex("CODECS=\"([^\"]*)\"")
 		val QUALITY_FILENAME_REGEX = Regex("-(\\d{3,4})p\\.m3u8")
 		val EPISODE_NUMBER_REGEX = Regex("Tập\\s*(\\d+(?:[.,]\\d+)?)", RegexOption.IGNORE_CASE)
 		val EPISODE_SUFFIX_REGEX = Regex("\\s*[-–—]\\s*Tập\\s*\\d+.*$", RegexOption.IGNORE_CASE)

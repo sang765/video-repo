@@ -232,7 +232,22 @@ fun main(): Unit = runBlocking {
 	val embedded = parser.getVideoSources(
 		episodeFor(seriesSeed, "/watch/ore-no-yubi-de-midarero-heitengo-futarikiri-no-salon-de...-1"),
 	)
-	check("embedded returns empty list without crash", embedded.isEmpty(), "${embedded.size}")
+	check("embedded returns sources", embedded.isNotEmpty(), "${embedded.size}")
+	check("embedded sources are absolute m3u8", embedded.all { it.url.startsWith("https://") && it.url.contains(".m3u8") })
+	check("embedded sources format hls", embedded.all { it.format == "hls" })
+	check("embedded sources have thumbnail", embedded.all { !it.thumbnail.isNullOrBlank() })
+	check(
+		"embedded quality descending",
+		embedded.map { it.quality.removeSuffix("p").toIntOrNull() ?: 0 } ==
+			embedded.map { it.quality.removeSuffix("p").toIntOrNull() ?: 0 }.sortedDescending(),
+		embedded.joinToString { it.quality },
+	)
+	check("embedded no duplicate urls", embedded.map { it.url }.toSet().size == embedded.size)
+	embedded.forEach { println("    src: ${it.quality} ${it.format} -> ${it.url.take(80)}") }
+	if (embedded.isNotEmpty()) {
+		val direct = parser.getVideoUrl(embedded.first())
+		check("embedded getVideoUrl returns http url", direct.startsWith("https://") && direct.contains(".m3u8"), direct)
+	}
 
 	println("\n-- embedded details still resolves --")
 	val embeddedDetails = parser.getDetails(
