@@ -58,7 +58,7 @@ jobs:
           else
             gh release create "$TAG" "$ASSET" \
               --target "$GITHUB_SHA" \
-              --title "HentaiZ $TAG" \
+              --title "Usanami Plugins $TAG" \
               --latest \
               --generate-notes
           fi

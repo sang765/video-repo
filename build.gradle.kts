@@ -73,6 +73,13 @@ tasks.register<JavaExec>("liveTest") {
     mainClass.set("tsuki.site.vi.HentaiZLiveTestKt")
 }
 
+tasks.register<JavaExec>("animeVietSubLiveTest") {
+    group = "verification"
+    description = "Runs AnimeVietSub parser against the live website"
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("tsuki.site.vi.AnimeVietSubLiveTestKt")
+}
+
 /**
  * Converts the plugin classes to DEX and packs them into dist/hentaiz-plugin.jar.
  * Usanami loads plugins through DexClassLoader, so the jar has to contain a

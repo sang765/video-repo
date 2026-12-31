@@ -7,5 +7,6 @@ public enum class MangaParserSource(
 	override val isBroken: Boolean,
 ) : MediaSource {
 	HENTAIZ("HentaiZ", "vi", ContentType.HENTAI, false),
+	ANIMEVIETSUB("AnimeVietSub", "vi", ContentType.ANIME, false),
 	;
 }
