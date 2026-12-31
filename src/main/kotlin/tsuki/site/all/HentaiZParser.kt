@@ -22,6 +22,7 @@ import tsuki.model.Media
 import tsuki.model.MediaListFilter
 import tsuki.model.MediaListFilterCapabilities
 import tsuki.model.MediaListFilterOptions
+import tsuki.model.MediaPage
 import tsuki.model.MediaTag
 import tsuki.model.RATING_UNKNOWN
 import tsuki.model.SortOrder
@@ -583,6 +584,25 @@ public class HentaiZParser(context: MediaLoaderContext) : PagedMediaParser(
 	}
 
 	override suspend fun getVideoUrl(page: VideoSource): String = page.url.toAbsoluteUrl(domain)
+
+	/**
+	 * The Usanami player resolves playable streams through [getPages] /
+	 * [getPageUrl] rather than [getVideoSources] directly, so expose every
+	 * [VideoSource] as a page.
+	 */
+	override suspend fun getPages(episode: Episode): List<MediaPage> {
+		return getVideoSources(episode).map { video ->
+			MediaPage(
+				id = video.id,
+				url = video.url,
+				preview = video.thumbnail,
+				source = source,
+				subtitles = video.subtitles,
+			)
+		}
+	}
+
+	override suspend fun getPageUrl(page: MediaPage): String = page.url.toAbsoluteUrl(domain)
 
 	private fun qualityRank(quality: String): Int =
 		quality.removeSuffix("p").removeSuffix("P").toIntOrNull() ?: 0

@@ -227,6 +227,12 @@ fun main(): Unit = runBlocking {
 		val direct = parser.getVideoUrl(sources.first())
 		check("getVideoUrl returns http url", direct.startsWith("https://") && direct.contains(".m3u8"), direct)
 	}
+	val videoPages = parser.getPages(videoEpisode)
+	check("livex getPages returns playable pages", videoPages.isNotEmpty(), "${videoPages.size}")
+	check(
+		"livex getPageUrl returns http url",
+		videoPages.firstOrNull()?.let { parser.getPageUrl(it) }?.startsWith("https://") == true,
+	)
 
 	println("\n-- video sources: embedded-only episode --")
 	val embedded = parser.getVideoSources(
@@ -248,6 +254,14 @@ fun main(): Unit = runBlocking {
 		val direct = parser.getVideoUrl(embedded.first())
 		check("embedded getVideoUrl returns http url", direct.startsWith("https://") && direct.contains(".m3u8"), direct)
 	}
+	val embeddedPages = parser.getPages(
+		episodeFor(seriesSeed, "/watch/ore-no-yubi-de-midarero-heitengo-futarikiri-no-salon-de...-1"),
+	)
+	check("embedded getPages returns playable pages", embeddedPages.isNotEmpty(), "${embeddedPages.size}")
+	check(
+		"embedded getPageUrl returns http url",
+		embeddedPages.firstOrNull()?.let { parser.getPageUrl(it) }?.startsWith("https://") == true,
+	)
 
 	println("\n-- embedded details still resolves --")
 	val embeddedDetails = parser.getDetails(
