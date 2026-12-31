@@ -498,9 +498,14 @@ public class AnimeVietSubParser(context: MediaLoaderContext) : PagedMediaParser(
 			is String -> {
 				val value = link.trim()
 				if (value.isEmpty()) return
+				val normalized = normalizeUrl(value, base)?.takeIf(::isHttpUrl) ?: return
+				if (isDuEmbedUrl(normalized)) {
+					direct.putIfAbsent(normalized, "")
+					return
+				}
 				when (playTech) {
 					"iframe", "embed", "trailer" -> {
-						normalizeUrl(value, base)?.takeIf(::isHttpUrl)?.let { candidates.add(it) }
+						candidates.add(normalized)
 					}
 					else -> if (isDirectMediaUrl(value)) {
 						addDirectLink(value, null, base, direct)
@@ -628,6 +633,7 @@ public class AnimeVietSubParser(context: MediaLoaderContext) : PagedMediaParser(
 	private suspend fun resolveEmbedCandidate(candidate: String, referer: HttpUrl): List<String> {
 		val normalized = normalizeUrl(candidate, referer) ?: return emptyList()
 		if (!isHttpUrl(normalized)) return emptyList()
+		if (isDuEmbedUrl(normalized)) return listOf(normalized)
 		if (isDirectMediaUrl(normalized)) return listOf(normalized)
 		val target = normalized.toHttpUrlOrNull() ?: return emptyList()
 		val html = attempt {
@@ -639,7 +645,7 @@ public class AnimeVietSubParser(context: MediaLoaderContext) : PagedMediaParser(
 			val url = match.value
 				.trimEnd('.', ',', ';', ')', ']', '}', '"', '\'', '>')
 				.replace("&amp;", "&")
-			if (isDirectMediaUrl(url)) {
+			if (isDirectMediaUrl(url) || isDuEmbedUrl(url)) {
 				result.add(url)
 			}
 		}
@@ -921,6 +927,9 @@ public class AnimeVietSubParser(context: MediaLoaderContext) : PagedMediaParser(
 	private data class CachedServerList(val at: Long, val servers: List<BackupServer>)
 
 	private companion object {
+		const val DU_EMBED_HOST = "stream.googleapiscdn.com"
+		val DU_EMBED_PATH_REGEX = Regex("^/player/[0-9a-fA-F]{64}/?$")
+
 		const val PAGE_SIZE = 30
 		const val MAX_FETCH_ATTEMPTS = 4
 		const val MAX_REDIRECT_CHAIN = 10
@@ -1056,10 +1065,16 @@ public class AnimeVietSubParser(context: MediaLoaderContext) : PagedMediaParser(
 			return path.contains(".m3u8") || path.endsWith(".mp4") || path.endsWith(".mpd")
 		}
 
+		fun isDuEmbedUrl(rawUrl: String): Boolean {
+			val url = rawUrl.toHttpUrlOrNull() ?: return false
+			return url.host.equals(DU_EMBED_HOST, ignoreCase = true) &&
+				DU_EMBED_PATH_REGEX.matches(url.encodedPath)
+		}
+
 		fun formatOf(url: String): String {
 			val path = url.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
 			return when {
-				path.contains(".m3u8") -> FORMAT_HLS
+				path.contains(".m3u8") || isDuEmbedUrl(url) -> FORMAT_HLS
 				path.endsWith(".mp4") -> FORMAT_MP4
 				path.endsWith(".mpd") -> FORMAT_DASH
 				else -> DEFAULT_QUALITY
