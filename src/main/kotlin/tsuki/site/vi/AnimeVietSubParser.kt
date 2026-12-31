@@ -817,10 +817,17 @@ public class AnimeVietSubParser(context: MediaLoaderContext) : PagedMediaParser(
 		val site = domain.lowercase(Locale.ROOT)
 		if (host != site && !host.endsWith(".$site")) return null
 		return synchronized(cookieLock) {
-			if (cookies.isEmpty()) {
+			val merged = LinkedHashMap(cookies)
+			// The host app shares its CookieJar with its WebView. Cookies obtained there
+			// (notably cf_clearance after solving a captcha) must be sent even though this
+			// parser sets an explicit Cookie header for the site domain.
+			runCatching { context.cookieJar.loadForRequest(url) }.getOrNull()?.forEach { cookie ->
+				merged[cookie.name] = cookie.value
+			}
+			if (merged.isEmpty()) {
 				null
 			} else {
-				cookies.entries.joinToString("; ") { (name, value) -> "$name=$value" }
+				merged.entries.joinToString("; ") { (name, value) -> "$name=$value" }
 			}
 		}
 	}
@@ -861,7 +868,31 @@ public class AnimeVietSubParser(context: MediaLoaderContext) : PagedMediaParser(
 	} catch (e: CancellationException) {
 		throw e
 	} catch (e: Exception) {
+		if (isCaptchaRequired(e)) throw e
 		null
+	}
+
+	/**
+	 * The host app's network interceptor throws CloudFlareProtectedException for a
+	 * Cloudflare challenge. Propagate it so the app can open its WebView and let the
+	 * user solve the captcha instead of silently returning an empty source list.
+	 */
+	private fun isCaptchaRequired(error: Throwable): Boolean {
+		var current: Throwable? = error
+		var depth = 0
+		while (current != null && depth < 8) {
+			val name = current.javaClass.name
+			if (name.endsWith(".CloudFlareProtectedException") ||
+				(current is IOException && current.message == "Protected by CloudFlare")
+			) {
+				return true
+			}
+			val parent = current
+			val cause = parent.cause
+			current = if (cause !== parent) cause else null
+			depth++
+		}
+		return false
 	}
 
 	// endregion
