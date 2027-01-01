@@ -6,6 +6,7 @@ import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.Jsoup
@@ -28,6 +29,8 @@ import tsuki.model.MediaTag
 import tsuki.model.RATING_UNKNOWN
 import tsuki.model.SortOrder
 import tsuki.model.VideoSource
+import tsuki.network.OkHttpWebClient
+import tsuki.network.WebClient
 import tsuki.util.attrOrNull
 import tsuki.util.generateUid
 import tsuki.util.parseRaw
@@ -37,6 +40,7 @@ import java.text.SimpleDateFormat
 import java.util.EnumSet
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -58,6 +62,38 @@ public class XVideosParser(context: MediaLoaderContext) : PagedMediaParser(
 		get() = ConfigKey.Domain("www.xvideos.com")
 
 	override val userAgentKey: ConfigKey.UserAgent = ConfigKey.UserAgent(DESKTOP_USER_AGENT)
+
+	/**
+	 * Own HTTP client for this source.
+	 *
+	 * The app-level interceptors can fail while fetching from xvideos.com and
+	 * surface as "Error in interceptor: null". Reuse the app's DNS (Google DoH),
+	 * proxy, TLS, cache and cookie settings without those interceptors.
+	 */
+	override val webClient: WebClient = OkHttpWebClient(createHttpClient(), source)
+
+	private fun createHttpClient(): OkHttpClient = context.httpClient.let { app ->
+		OkHttpClient.Builder().apply {
+			dns(app.dns)
+			proxy(app.proxy)
+			proxySelector(app.proxySelector)
+			proxyAuthenticator(app.proxyAuthenticator)
+			socketFactory(app.socketFactory)
+			app.x509TrustManager?.let { sslSocketFactory(app.sslSocketFactory, it) }
+			hostnameVerifier(app.hostnameVerifier)
+			certificatePinner(app.certificatePinner)
+			connectionPool(app.connectionPool)
+			cache(app.cache)
+			cookieJar(app.cookieJar)
+			connectTimeout(app.connectTimeoutMillis.toLong(), TimeUnit.MILLISECONDS)
+			readTimeout(app.readTimeoutMillis.toLong(), TimeUnit.MILLISECONDS)
+			writeTimeout(app.writeTimeoutMillis.toLong(), TimeUnit.MILLISECONDS)
+			callTimeout(app.callTimeoutMillis.toLong(), TimeUnit.MILLISECONDS)
+			followRedirects(app.followRedirects)
+			followSslRedirects(app.followSslRedirects)
+			retryOnConnectionFailure(app.retryOnConnectionFailure)
+		}.build()
+	}
 
 	override fun onCreateConfig(keys: MutableCollection<ConfigKey<*>>) {
 		super.onCreateConfig(keys)
@@ -460,8 +496,8 @@ public class XVideosParser(context: MediaLoaderContext) : PagedMediaParser(
 			.add("User-Agent", config[userAgentKey])
 			.add("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 			.add("Accept-Language", "en-US,en;q=0.9")
+			.set("Referer", referer ?: "https://$domain/")
 		if (referer != null) {
-			builder.set("Referer", referer)
 			builder.set("Accept", "*/*")
 		}
 		return builder.build()

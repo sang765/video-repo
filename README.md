@@ -36,7 +36,7 @@ Plugin Tsuki mã nguồn mở cho [Usanami](https://github.com/UsagiApp/Usanami)
 
 ### XVideos
 
-- **Domain**: `www.xvideos.com`, User-Agent desktop Chrome.
+- **Domain**: `www.xvideos.com`, User-Agent desktop Chrome. Dùng `OkHttpClient` riêng (kế thừa DNS/DoH, proxy, TLS, cookie, cache của app nhưng bỏ app interceptor) để tránh lỗi `Error in interceptor: null` khi tải nguồn; vẫn gửi `Referer` của site.
 - **Duyệt / tìm kiếm**: 27 mục/trang; `/new/{page}` (mặc định), `/best/{yyyy-MM}` (phổ biến), thể loại `/c/{slug}`, tag `/tags/{tag}`, tìm kiếm `/?k=...&sort=uploaddate|views|rating` (trang > 1 dùng `p={n-1}`).
 - **Bộ lọc**: một tag; danh sách thể loại (`cat:{slug}`) lấy từ trang chủ và cache trong bộ nhớ; lọc tác giả dùng tìm kiếm.
 - **Chi tiết**: tiêu đề `h2.page-title`, mô tả, ảnh bìa `og:image`, rating `rating-good-perc` (%), thời lượng và ngày đăng từ JSON-LD `VideoObject`, tag `a.is-keyword` trong `.video-tags-list`, diễn viên `li.model`/`li.main-uploader`.
