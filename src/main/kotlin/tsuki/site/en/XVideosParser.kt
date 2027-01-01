@@ -1,5 +1,7 @@
 package tsuki.site.en
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.Headers
@@ -7,6 +9,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okio.IOException
 import org.jsoup.HttpStatusException
 import org.json.JSONArray
@@ -98,6 +101,7 @@ public class XVideosParser(context: MediaLoaderContext) : PagedMediaParser(
 			followRedirects(app.followRedirects)
 			followSslRedirects(app.followSslRedirects)
 			retryOnConnectionFailure(app.retryOnConnectionFailure)
+			protocols(listOf(Protocol.HTTP_1_1))
 		}.build()
 	}
 
@@ -509,13 +513,17 @@ public class XVideosParser(context: MediaLoaderContext) : PagedMediaParser(
 
 	// region network helpers
 
-	private fun requestHeaders(referer: String? = null, host: String = currentDomain()): Headers {
+	private fun requestHeaders(referer: String? = null): Headers {
 		val builder = Headers.Builder()
 			.add("User-Agent", config[userAgentKey])
 			.add("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 			.add("Accept-Language", "en-US,en;q=0.9")
-			.set("Referer", referer ?: "https://$host/")
+			.add("Upgrade-Insecure-Requests", "1")
+			.add("Sec-Fetch-Dest", "document")
+			.add("Sec-Fetch-Mode", "navigate")
+			.add("Sec-Fetch-Site", if (referer == null) "none" else "same-origin")
 		if (referer != null) {
+			builder.set("Referer", referer)
 			builder.set("Accept", "*/*")
 		}
 		return builder.build()
@@ -524,26 +532,39 @@ public class XVideosParser(context: MediaLoaderContext) : PagedMediaParser(
 	/**
 	 * Try official WGCZ mirrors when the configured domain is blocked at the
 	 * connection level (typical for Vietnamese ISPs, where Google DoH alone
-	 * cannot prevent a TLS/SNI reset).
+	 * cannot prevent a TLS/SNI reset). Server errors are retried once per host
+	 * and all failures are reported with host and status.
 	 */
 	private suspend fun fetchText(url: HttpUrl, referer: String? = null): String {
-		var lastError: Exception? = null
+		val failures = LinkedHashMap<String, String>()
 		for (candidate in domainCandidates()) {
 			if (candidate in failedDomains) continue
 			val target = url.newBuilder().host(candidate).build()
-			try {
-				val result = webClient.httpGet(target, requestHeaders(referer, candidate)).parseRaw()
-				activeDomain.set(candidate)
-				failedDomains.clear()
-				return result
-			} catch (e: Exception) {
-				if (e is NotFoundException || (e is HttpStatusException && e.statusCode < 500)) throw e
-				lastError = e
-				failedDomains.add(candidate)
+			val headers = requestHeaders(referer)
+			var attempt = 0
+			while (attempt < 2) {
+				try {
+					val result = webClient.httpGet(target, headers).parseRaw()
+					activeDomain.set(candidate)
+					failedDomains.clear()
+					return result
+				} catch (e: Exception) {
+					if (e is NotFoundException || (e is HttpStatusException && e.statusCode < 500)) throw e
+					if (e is CancellationException) throw e
+					failures[candidate] = when (e) {
+						is HttpStatusException -> "HTTP ${e.statusCode}"
+						else -> e.message?.substringBefore('\n') ?: e.javaClass.simpleName
+					}
+					failedDomains.add(candidate)
+					val serverError = e is HttpStatusException && e.statusCode >= 500
+					if (!serverError || attempt == 1) break
+					attempt++
+					delay(300L)
+				}
 			}
 		}
 		failedDomains.clear()
-		throw lastError ?: IOException("No reachable XVideos domain")
+		throw IOException("XVideos unreachable: " + failures.entries.joinToString(", ") { (host, reason) -> "$host=$reason" })
 	}
 
 	private suspend fun fetchDocument(url: HttpUrl): Document {

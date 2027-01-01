@@ -36,8 +36,8 @@ Plugin Tsuki mã nguồn mở cho [Usanami](https://github.com/UsagiApp/Usanami)
 
 ### XVideos
 
-- **Domain**: `www.xvideos.com` (mặc định), `www.xvideos2.com`, `www.xvideos3.com`, `www.xvideos.es`; User-Agent desktop Chrome. Dùng `OkHttpClient` riêng (kế thừa DNS/DoH, proxy, TLS, cookie, cache của app nhưng bỏ app interceptor) để tránh lỗi `Error in interceptor: null` khi tải nguồn; vẫn gửi `Referer` của site.
-- **Vượt chặn kết nối (Việt Nam)**: Google DoH chỉ sửa DNS, không vượt được reset TLS/SNI của nhà mạng. Khi domain hiện tại lỗi mạng/5xx, parser tự chuyển sang mirror chính thức của WGCZ (Cloudflare) và nhớ domain đang dùng trong phiên; cũng có thể chọn mirror thủ công trong **Cài đặt nguồn → Tên miền**.
+- **Domain**: `www.xvideos.com` (mặc định), `www.xvideos2.com`, `www.xvideos3.com`, `www.xvideos.es`; User-Agent desktop Chrome. Dùng `OkHttpClient` riêng (kế thừa DNS/DoH, proxy, TLS, cookie, cache của app nhưng bỏ app interceptor) để tránh lỗi `Error in interceptor: null` khi tải nguồn; dùng HTTP/1.1 và header điều hướng giống trình duyệt.
+- **Vượt chặn kết nối (Việt Nam)**: Google DoH chỉ sửa DNS, không vượt được reset TLS/SNI của nhà mạng. Khi domain hiện tại lỗi mạng/5xx, parser tự chuyển sang mirror chính thức của WGCZ (Cloudflare) và nhớ domain đang dùng trong phiên; cũng có thể chọn mirror thủ công trong **Cài đặt nguồn → Tên miền**. Lỗi 5xx được thử lại một lần rồi báo kèm mã từng domain (`XVideos unreachable: ...`) để phân biệt chặn mạng, 500 từ mirror và lỗi VPN.
 - **Duyệt / tìm kiếm**: 27 mục/trang; `/new/{page}` (mặc định), `/best/{yyyy-MM}` (phổ biến), thể loại `/c/{slug}`, tag `/tags/{tag}`, tìm kiếm `/?k=...&sort=uploaddate|views|rating` (trang > 1 dùng `p={n-1}`).
 - **Bộ lọc**: một tag; danh sách thể loại (`cat:{slug}`) lấy từ trang chủ và cache trong bộ nhớ; lọc tác giả dùng tìm kiếm.
 - **Chi tiết**: tiêu đề `h2.page-title`, mô tả, ảnh bìa `og:image`, rating `rating-good-perc` (%), thời lượng và ngày đăng từ JSON-LD `VideoObject`, tag `a.is-keyword` trong `.video-tags-list`, diễn viên `li.model`/`li.main-uploader`.
