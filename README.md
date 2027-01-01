@@ -8,6 +8,8 @@ Plugin Tsuki mã nguồn mở cho [Usanami](https://github.com/UsagiApp/Usanami)
 | --- | --- | --- | --- | --- |
 | HentaiZ | `hentaiz.taxi` + mirror | Hentai | vi | `sang765.jar` |
 | AnimeVietSub | `animevietsub.zone` | Anime (Tsuki không có `MANGA`) | vi | `sang765.jar` |
+| Rule34Videos | `rule34video.com` | Hentai | en | `sang765.jar` |
+| XVideos | `www.xvideos.com` | Phim người lớn (`ADULT_MOVIE`) | en | `sang765.jar` |
 
 ### HentaiZ
 
@@ -32,13 +34,22 @@ Plugin Tsuki mã nguồn mở cho [Usanami](https://github.com/UsagiApp/Usanami)
 - **Đổi server**: `getVideoServers(episode)` liệt kê các server trong danh sách dự phòng của tập (ví dụ `DU`, `DU #2`, `HDX(ADS)`; id dạng `data-id:data-sv:data-play`, mặc định `0:0:api`) và cache danh sách 5 phút. `getVideoSources(episode, serverId)` / `getPages(episode, serverId)` gọi `/ajax/player` với đúng server được chọn; `serverId = null` giữ luồng chính → dự phòng như cũ. App dùng API này để hiện nút chọn server khi có từ 2 server trở lên và ghi nhớ lựa chọn theo nguồn.
 - **Giới hạn**: phần lớn tập trả về player iframe bên thứ ba (`storage.googleapiscdn.com`, `abyssplayer.com`) có Cloudflare Turnstile và proof phiên WASM (`avs-core`), không thể vượt qua từ plugin OkHttp. Khi đó `getVideoSources` trả danh sách rỗng (không trả URL iframe/embed như thể là link phát được). Chưa xác minh phát được luồng thật nào.
 
+### XVideos
+
+- **Domain**: `www.xvideos.com`, User-Agent desktop Chrome.
+- **Duyệt / tìm kiếm**: 27 mục/trang; `/new/{page}` (mặc định), `/best/{yyyy-MM}` (phổ biến), thể loại `/c/{slug}`, tag `/tags/{tag}`, tìm kiếm `/?k=...&sort=uploaddate|views|rating` (trang > 1 dùng `p={n-1}`).
+- **Bộ lọc**: một tag; danh sách thể loại (`cat:{slug}`) lấy từ trang chủ và cache trong bộ nhớ; lọc tác giả dùng tìm kiếm.
+- **Chi tiết**: tiêu đề `h2.page-title`, mô tả, ảnh bìa `og:image`, rating `rating-good-perc` (%), thời lượng và ngày đăng từ JSON-LD `VideoObject`, tag `a.is-keyword` trong `.video-tags-list`, diễn viên `li.model`/`li.main-uploader`.
+- **Nguồn phát**: trích `html5player.setVideoUrlHigh` (chất lượng theo `.video-hd-mark`, mặc định HD), `setVideoUrlLow` (SD) và `setVideoHLS` (HLS), khử trùng theo URL, sắp xếp chất lượng cao → HLS → thấp; phơi qua cả `getVideoSources` lẫn `getPages`/`getPageUrl`.
+- **Giới hạn**: đã kiểm chứng offline bằng fixture HTML thật; chưa chạy được `xvideosLiveTest` với site thật do mạng/DNS nội bộ chặn `www.xvideos.com`.
+
 ## Cài đặt
 
 Tải `sang765.jar` ở mục [Releases](../../releases/latest), sau đó:
 
 1. Mở Usanami → **Cài đặt → Nguồn → Plugin**.
 2. Chọn `sang765.jar` để nhập.
-3. Chọn nguồn **HentaiZ** hoặc **AnimeVietSub** trong danh sách nguồn.
+3. Chọn nguồn **HentaiZ**, **AnimeVietSub**, **Rule34Videos** hoặc **XVideos** trong danh sách nguồn.
 
 Thủ công (nếu cần): chép jar vào `/data/data/org.draken.usanami/files/plugins/` (bản debug: `org.draken.usanami.debug`), rồi khởi động lại app.
 
@@ -49,6 +60,8 @@ Yêu cầu: JDK 17. Gradle wrapper tự tải Gradle 8.14.3; các thư viện (U
 ```bash
 ./gradlew liveTest              # 60 kiểm tra HentaiZ với site thật (cần mạng)
 ./gradlew animeVietSubLiveTest  # 74 kiểm tra AnimeVietSub với site thật (cần mạng)
+./gradlew rule34VideosLiveTest  # kiểm tra Rule34Videos với site thật (cần mạng)
+./gradlew xvideosLiveTest       # kiểm tra XVideos với site thật (cần mạng)
 ./gradlew dexJar                # build classes rồi D8 → dist/sang765.jar
 ./gradlew clean dexJar  # build sạch
 ```
@@ -60,14 +73,18 @@ Yêu cầu: JDK 17. Gradle wrapper tự tải Gradle 8.14.3; các thư viện (U
 ### Cấu trúc
 
 ```
-src/main/kotlin/tsuki/model/MangaParserSource.kt       enum nguồn (HENTAIZ, ANIMEVIETSUB)
+src/main/kotlin/tsuki/model/MangaParserSource.kt       enum nguồn (HENTAIZ, ANIMEVIETSUB, RULE34VIDEOS, XVIDEOS)
 src/main/kotlin/tsuki/MangaParserFactory.kt            MangaParserSource.newParser(context)
 src/main/kotlin/tsuki/site/vi/HentaiZParser.kt          parser HentaiZ
 src/main/kotlin/tsuki/site/vi/AnimeVietSubParser.kt     parser AnimeVietSub
+src/main/kotlin/tsuki/site/en/Rule34VideosParser.kt     parser Rule34Videos
+src/main/kotlin/tsuki/site/en/XVideosParser.kt          parser XVideos
 src/test/kotlin/tsuki/site/vi/HentaiZLiveTest.kt        test sống HentaiZ với MediaLoaderContext giả lập
 src/test/kotlin/tsuki/site/vi/AnimeVietSubLiveTest.kt   test sống AnimeVietSub
+src/test/kotlin/tsuki/site/en/Rule34VideosLiveTest.kt   test sống Rule34Videos
+src/test/kotlin/tsuki/site/en/XVideosLiveTest.kt        test sống XVideos
 .github/workflows/release.yml                          release tự động cho nhánh main
-dist/sang765.jar                                kết quả build (không commit), chứa cả hai parser
+dist/sang765.jar                                kết quả build (không commit), chứa mọi parser
 ```
 
 ## Release
