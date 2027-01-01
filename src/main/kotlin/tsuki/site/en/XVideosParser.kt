@@ -7,6 +7,8 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import okio.IOException
+import org.jsoup.HttpStatusException
 import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.Jsoup
@@ -24,6 +26,7 @@ import tsuki.model.Media
 import tsuki.model.MediaListFilter
 import tsuki.model.MediaListFilterCapabilities
 import tsuki.model.MediaListFilterOptions
+import tsuki.exception.NotFoundException
 import tsuki.model.MediaPage
 import tsuki.model.MediaTag
 import tsuki.model.RATING_UNKNOWN
@@ -40,6 +43,7 @@ import java.text.SimpleDateFormat
 import java.util.EnumSet
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
@@ -58,8 +62,10 @@ public class XVideosParser(context: MediaLoaderContext) : PagedMediaParser(
 	pageSize = PAGE_SIZE,
 ) {
 
+	private val domainPresets = ConfigKey.Domain(*DOMAIN_CANDIDATES)
+
 	override val configKeyDomain: ConfigKey.Domain
-		get() = ConfigKey.Domain("www.xvideos.com")
+		get() = domainPresets
 
 	override val userAgentKey: ConfigKey.UserAgent = ConfigKey.UserAgent(DESKTOP_USER_AGENT)
 
@@ -119,6 +125,18 @@ public class XVideosParser(context: MediaLoaderContext) : PagedMediaParser(
 
 	private val categoriesCache = AtomicReference<List<Pair<String, String>>?>(null)
 	private val categoriesMutex = Mutex()
+	private val activeDomain = AtomicReference<String?>(null)
+	private val failedDomains = ConcurrentHashMap.newKeySet<String>()
+
+	private fun currentDomain(): String = activeDomain.get() ?: domain
+
+	private fun domainCandidates(): List<String> {
+		val preferred = currentDomain()
+		val result = LinkedHashSet<String>()
+		result.add(preferred)
+		result.addAll(DOMAIN_CANDIDATES)
+		return result.toList()
+	}
 
 	// region list
 
@@ -209,7 +227,7 @@ public class XVideosParser(context: MediaLoaderContext) : PagedMediaParser(
 		val img = link.selectFirst("img")
 		val cover = img?.let { it.attrOrNull("data-src") ?: it.attrOrNull("src") ?: it.attrOrNull("data-mzl") }
 			?.takeIf { it.isNotBlank() && !it.startsWith("data:") }
-			?.toAbsoluteUrl(domain)
+			?.toAbsoluteUrl(currentDomain())
 		val authorLink = card.selectFirst(".metadata a[href]")
 		val authorName = authorLink?.selectFirst(".name")?.text()?.trim().orEmpty()
 			.ifEmpty { authorLink?.text()?.trim().orEmpty() }
@@ -218,7 +236,7 @@ public class XVideosParser(context: MediaLoaderContext) : PagedMediaParser(
 			title = title,
 			altTitles = emptySet(),
 			url = path,
-			publicUrl = path.toAbsoluteUrl(domain),
+			publicUrl = path.toAbsoluteUrl(currentDomain()),
 			rating = RATING_UNKNOWN,
 			contentRating = ContentRating.ADULT,
 			coverUrl = cover,
@@ -236,7 +254,7 @@ public class XVideosParser(context: MediaLoaderContext) : PagedMediaParser(
 	override suspend fun getDetails(media: Media): Media {
 		val path = normalizeVideoPath(media.url)
 			?: throw IllegalArgumentException("Unsupported media url: ${media.url}")
-		val videoUrl = path.toAbsoluteUrl(domain)
+		val videoUrl = path.toAbsoluteUrl(currentDomain())
 		val html = fetchText(videoUrl.toHttpUrl())
 		val doc = Jsoup.parse(html, videoUrl)
 		val jsonLd = findVideoJsonLd(doc)
@@ -250,9 +268,9 @@ public class XVideosParser(context: MediaLoaderContext) : PagedMediaParser(
 			?.takeIf { it.isNotEmpty() && it != title }
 			?: metaContent(doc, "description")?.trim()
 				?.takeIf { it.isNotEmpty() }
-		val cover = metaContent(doc, "og:image")?.toAbsoluteUrl(domain)
-			?: firstJsonLdThumbnail(jsonLd)?.toAbsoluteUrl(domain)
-			?: doc.selectFirst("html5player")?.attrOrNull("poster")?.toAbsoluteUrl(domain)
+		val cover = metaContent(doc, "og:image")?.toAbsoluteUrl(currentDomain())
+			?: firstJsonLdThumbnail(jsonLd)?.toAbsoluteUrl(currentDomain())
+			?: doc.selectFirst("html5player")?.attrOrNull("poster")?.toAbsoluteUrl(currentDomain())
 		val uploadDate = parseIsoDate(jsonLd?.optString("uploadDate"))
 		val duration = parseIsoDuration(jsonLd?.optString("duration"))
 			?: metaContent(doc, "og:duration")?.trim()?.toIntOrNull()
@@ -366,7 +384,7 @@ public class XVideosParser(context: MediaLoaderContext) : PagedMediaParser(
 
 	override suspend fun getVideoSources(episode: Episode): List<VideoSource> {
 		val path = normalizeVideoPath(episode.url) ?: return emptyList()
-		val videoUrl = path.toAbsoluteUrl(domain)
+		val videoUrl = path.toAbsoluteUrl(currentDomain())
 		val html = fetchText(videoUrl.toHttpUrl())
 		val doc = Jsoup.parse(html, videoUrl)
 		val thumbnail = extractFirst(html, THUMB_URL_PATTERNS)
@@ -412,7 +430,7 @@ public class XVideosParser(context: MediaLoaderContext) : PagedMediaParser(
 		return sources.values.sortedByDescending { qualityRank(it) }
 	}
 
-	override suspend fun getVideoUrl(page: VideoSource): String = page.url.toAbsoluteUrl(domain)
+	override suspend fun getVideoUrl(page: VideoSource): String = page.url.toAbsoluteUrl(currentDomain())
 
 	/**
 	 * The Usanami player resolves playable streams through [getPages] /
@@ -431,7 +449,7 @@ public class XVideosParser(context: MediaLoaderContext) : PagedMediaParser(
 		}
 	}
 
-	override suspend fun getPageUrl(page: MediaPage): String = page.url.toAbsoluteUrl(domain)
+	override suspend fun getPageUrl(page: MediaPage): String = page.url.toAbsoluteUrl(currentDomain())
 
 	private fun extractFirst(html: String, patterns: List<Regex>): String? {
 		for (pattern in patterns) {
@@ -491,20 +509,41 @@ public class XVideosParser(context: MediaLoaderContext) : PagedMediaParser(
 
 	// region network helpers
 
-	private fun requestHeaders(referer: String? = null): Headers {
+	private fun requestHeaders(referer: String? = null, host: String = currentDomain()): Headers {
 		val builder = Headers.Builder()
 			.add("User-Agent", config[userAgentKey])
 			.add("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
 			.add("Accept-Language", "en-US,en;q=0.9")
-			.set("Referer", referer ?: "https://$domain/")
+			.set("Referer", referer ?: "https://$host/")
 		if (referer != null) {
 			builder.set("Accept", "*/*")
 		}
 		return builder.build()
 	}
 
+	/**
+	 * Try official WGCZ mirrors when the configured domain is blocked at the
+	 * connection level (typical for Vietnamese ISPs, where Google DoH alone
+	 * cannot prevent a TLS/SNI reset).
+	 */
 	private suspend fun fetchText(url: HttpUrl, referer: String? = null): String {
-		return webClient.httpGet(url, requestHeaders(referer)).parseRaw()
+		var lastError: Exception? = null
+		for (candidate in domainCandidates()) {
+			if (candidate in failedDomains) continue
+			val target = url.newBuilder().host(candidate).build()
+			try {
+				val result = webClient.httpGet(target, requestHeaders(referer, candidate)).parseRaw()
+				activeDomain.set(candidate)
+				failedDomains.clear()
+				return result
+			} catch (e: Exception) {
+				if (e is NotFoundException || (e is HttpStatusException && e.statusCode < 500)) throw e
+				lastError = e
+				failedDomains.add(candidate)
+			}
+		}
+		failedDomains.clear()
+		throw lastError ?: IOException("No reachable XVideos domain")
 	}
 
 	private suspend fun fetchDocument(url: HttpUrl): Document {
@@ -515,6 +554,12 @@ public class XVideosParser(context: MediaLoaderContext) : PagedMediaParser(
 	// endregion
 
 	private companion object {
+		val DOMAIN_CANDIDATES = arrayOf(
+			"www.xvideos.com",
+			"www.xvideos2.com",
+			"www.xvideos3.com",
+			"www.xvideos.es",
+		)
 		const val PAGE_SIZE = 27
 		const val FORMAT_MP4 = "mp4"
 		const val FORMAT_HLS = "hls"
