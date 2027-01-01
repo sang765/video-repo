@@ -33,6 +33,7 @@ import tsuki.model.RATING_UNKNOWN
 import tsuki.model.SortOrder
 import tsuki.model.VideoServer
 import tsuki.model.VideoSource
+import tsuki.site.vi.du.DuResolver
 import tsuki.util.attrOrNull
 import tsuki.util.await
 import tsuki.util.generateUid
@@ -652,24 +653,45 @@ public class AnimeVietSubParser(context: MediaLoaderContext) : PagedMediaParser(
 		return result.toList()
 	}
 
-	private fun buildSources(urls: Map<String, String>, thumbnail: String?): List<VideoSource> {
+	private suspend fun buildSources(urls: Map<String, String>, thumbnail: String?): List<VideoSource> {
 		val result = ArrayList<VideoSource>(urls.size)
 		for ((rawUrl, rawLabel) in urls) {
 			val url = normalizeUrl(rawUrl) ?: continue
 			if (!isHttpUrl(url)) continue
-			val quality = rawLabel.trim().ifEmpty { inferQuality(url) }
+			val playableUrl = if (isDuEmbedUrl(url)) {
+				resolveDuUrl(url)
+			} else {
+				url
+			}
+			val quality = rawLabel.trim().ifEmpty { inferQuality(playableUrl) }
 			result.add(
 				VideoSource(
 					id = generateUid(source, url),
-					url = url,
+					url = playableUrl,
 					quality = quality,
-					format = formatOf(url),
+					format = formatOf(playableUrl),
 					thumbnail = thumbnail,
 					source = source,
 				),
 			)
 		}
 		return result
+	}
+
+	/**
+	 * Resolves a DU player URL to a local decrypted playlist. Captcha errors are
+	 * rethrown by [attempt] so the host app opens its WebView; any other failure
+	 * keeps the original embed URL for the app's legacy fallback flow.
+	 */
+	private suspend fun resolveDuUrl(embedUrl: String): String {
+		return attempt {
+			DuResolver.resolve(
+				embedUrl = embedUrl,
+				client = context.httpClient,
+				userAgent = config[userAgentKey],
+				source = source,
+			)
+		} ?: embedUrl
 	}
 
 	override suspend fun getVideoUrl(page: VideoSource): String = page.url.toAbsoluteUrl(domain)
