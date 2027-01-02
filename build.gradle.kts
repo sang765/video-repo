@@ -10,7 +10,7 @@ plugins {
 }
 
 group = "org.usanami"
-version = "1.6.0"
+version = "1.7.0"
 
 val tsukiVersion = "1.3.0"
 
@@ -85,6 +85,13 @@ tasks.register<JavaExec>("hhpandaLiveTest") {
     description = "Runs HHPanda parser against the live website"
     classpath = sourceSets["test"].runtimeClasspath
     mainClass.set("tsuki.site.vi.HHPandaLiveTestKt")
+}
+
+tasks.register<JavaExec>("animeOnsenLiveTest") {
+    group = "verification"
+    description = "Runs AnimeOnsen parser against the live website"
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("tsuki.site.en.AnimeOnsenLiveTestKt")
 }
 
 tasks.register<JavaExec>("xvideosLiveTest") {

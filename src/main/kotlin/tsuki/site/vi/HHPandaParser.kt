@@ -51,7 +51,7 @@ import java.util.concurrent.atomic.AtomicReference
  * [HHPandaResolver] and served through a loopback proxy, so the page URL is
  * already an absolute local URL.
  */
-@MediaSourceParser(name = "HHPANDA", title = "HHPanda", locale = "vi", type = ContentType.ANIME)
+@MediaSourceParser(name = "HHPANDA", title = "HHPanda", locale = "vi", type = ContentType.DONGHUA)
 public class HHPandaParser(context: MediaLoaderContext) : PagedMediaParser(
 	context = context,
 	source = MangaParserSource.HHPANDA,

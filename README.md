@@ -7,8 +7,9 @@ Plugin Tsuki mã nguồn mở cho [Usanami](https://github.com/UsagiApp/Usanami)
 | Plugin | Nguồn | Loại | Ngôn ngữ | Tệp phát hành |
 | --- | --- | --- | --- | --- |
 | HentaiZ | `hentaiz.taxi` + mirror | Hentai | vi | `sang765.jar` |
-| AnimeVietSub | `animevietsub.zone` | Anime (Tsuki không có `MANGA`) | vi | `sang765.jar` |
-| HHPanda | `hhpanda.st` | Anime (Tsuki không có `DONGHUA`) | vi | `sang765.jar` |
+| AnimeVietSub | `animevietsub.zone` | Anime | vi | `sang765.jar` |
+| HHPanda | `hhpanda.st` | Donghua | vi | `sang765.jar` |
+| AnimeOnsen | `www.animeonsen.xyz` | Anime | all | `sang765.jar` |
 | Rule34Videos | `rule34video.com` | Hentai | en | `sang765.jar` |
 | XVideos | `www.xvideos.com` | Phim người lớn (`ADULT_MOVIE`) | en | `sang765.jar` |
 
@@ -38,6 +39,7 @@ Plugin Tsuki mã nguồn mở cho [Usanami](https://github.com/UsagiApp/Usanami)
 
 ### HHPanda
 
+- **Loại**: Donghua (`ContentType.DONGHUA`, dùng từ Unm-Tsuki 1.3.0).
 - **Domain**: `hhpanda.st`; User-Agent desktop Chrome. Không yêu cầu cookie/đăng nhập; nếu gặp Cloudflare sẽ đẩy `CloudFlareProtectedException` cho app mở WebView.
 - **Duyệt / tìm kiếm**: 20 mục/trang; mới cập nhật `/moi-cap-nhat[/page/{n}]` (mặc định), phổ biến `/most-viewed[/page/{n}]`, thể loại `/the-loai/{slug}[/page/{n}]`, tìm kiếm `/?s={query}` (trang > 1 dùng `/page/{n}?s={query}`).
 - **Bộ lọc**: một tag thể loại (11 thể loại lấy từ trang chủ, cache trong bộ nhớ, có fallback danh sách cứng).
@@ -45,6 +47,16 @@ Plugin Tsuki mã nguồn mở cho [Usanami](https://github.com/UsagiApp/Usanami)
 - **Danh sách tập**: lấy các thẻ `a[data-sv][href*='/watch-']`, chỉ giữ bản Vietsub (`data-sv=1`), khử trùng theo URL, sắp xếp tăng dần (giữ tập đặc biệt cùng số như `Tập 124-HTCK1/2`; tập không rõ số xếp cuối).
 - **Nguồn phát**: `getVideoServers(episode)` phơi 2 server: `pro` = **1080P** (mặc định) và `vip4kv2` = **4K**. `getVideoSources`/`getPages` đọc trang watch, lấy `data-post-id`/`data-ep`/`data-sv` của tập đang active, gọi `player/player.php?action=dox_ajax_player` để lấy iframe `streamfree.vip/embed/v/...`, rồi giải mã giao thức phát lại: ECDH P-256 + HKDF-SHA256 + AES-256-GCM báo cáo/giải mã `POST /embed/api/playback` (AAD = video id, response có thể gzip). Playlist HLS và khóa AES-128 được trả về inline trong response (fetch trực tiếp playlist bị 401), nên parser mở một proxy loopback cục bộ phục vụ master/media playlist đã viết lại và endpoint key; segment trỏ thẳng tới CDN `photos.donghuavip24.com` (hỗ trợ Range). Không có phụ đề.
 - **Giới hạn**: hai server `tiktik`/`vip4k` của site trả về embed `vt` với engine `parts` (worker multipart tùy biến) nên chưa hỗ trợ và không được phơi ra; chỉ dùng bản Vietsub (`sv=1`), bỏ qua bản Thuyết Minh (`sv=2`).
+
+### AnimeOnsen
+
+- **Domain**: `www.animeonsen.xyz` (SPA gọi API `api.animeonsen.xyz`); User-Agent desktop Chrome. Mỗi request API cần bearer token suy ra từ cookie `ao.session` (base64, mỗi ký tự +1) mà trang chủ đặt; parser cache token 30 phút và tự lấy lại khi gặp 401.
+- **Duyệt / tìm kiếm**: 30 mục/trang; mới thêm `/v4/content/index?start=..&limit=..` (mặc định), thể loại `/v4/content/index/genre/{slug}` (API trả toàn bộ danh sách nên parser cache theo thể loại và phân trang cục bộ), tìm kiếm qua Meilisearch `search.animeonsen.xyz/indexes/content/search` (hỗ trợ offset, token lấy từ meta trang chủ, có fallback cứng).
+- **Bộ lọc**: một tag thể loại (74 thể loại lấy từ `/genres`, cache trong bộ nhớ, có fallback danh sách cứng).
+- **Chi tiết**: tiêu đề ưu tiên tiếng Anh (`content_title_en`, tên gốc vào `altTitles`), poster `/v4/image/210x300/{id}`, banner `/v4/image/1200x360/{id}?blur=5`, mô tả/tag/trạng thái/điểm từ `mal_data` (`mean_score` thang 10 → 0..1).
+- **Danh sách tập**: `/v4/content/{id}/episodes` (map số tập → tên), fallback sinh tập 1..`total_episodes` nếu lỗi/rỗng.
+- **Nguồn phát**: `/v4/content/{id}/video/{ep}` → manifest DASH trên `cdn.animeonsen.xyz` (format `dash`, chất lượng dò `maxHeight|height` trong MPD, fallback `auto`) và danh sách phụ đề ASS đa ngôn ngữ (mặc định ưu tiên ngôn ngữ thiết bị, rồi `en-US`, rồi track đầu). CDN yêu cầu `Referer` trang chủ, phụ đề cần thêm bearer token → parser mở proxy loopback `AnimeOnsenLocalProxy` phục vụ manifest, segment tương đối và phụ đề (forward Range, lấy token hiện tại qua callback).
+- **Giới hạn**: cần mạng tới cả trang chủ, API, CDN và Meilisearch; nếu token hết hạn hoặc trang chủ đổi cấu trúc meta thì parser tự làm mới khi 401 nhưng có thể trả rỗng nếu bị chặn. Chưa chạy trên thiết bị thật (mới kiểm tra qua `animeOnsenLiveTest`).
 
 ### XVideos
 
@@ -62,7 +74,7 @@ Tải `sang765.jar` ở mục [Releases](../../releases/latest), sau đó:
 
 1. Mở Usanami → **Cài đặt → Nguồn → Plugin**.
 2. Chọn `sang765.jar` để nhập.
-3. Chọn nguồn **HentaiZ**, **AnimeVietSub**, **HHPanda**, **Rule34Videos** hoặc **XVideos** trong danh sách nguồn.
+3. Chọn nguồn **HentaiZ**, **AnimeVietSub**, **HHPanda**, **AnimeOnsen**, **Rule34Videos** hoặc **XVideos** trong danh sách nguồn.
 
 Thủ công (nếu cần): chép jar vào `/data/data/org.draken.usanami/files/plugins/` (bản debug: `org.draken.usanami.debug`), rồi khởi động lại app.
 
@@ -74,6 +86,7 @@ Yêu cầu: JDK 17. Gradle wrapper tự tải Gradle 8.14.3; các thư viện (U
 ./gradlew liveTest              # 60 kiểm tra HentaiZ với site thật (cần mạng)
 ./gradlew animeVietSubLiveTest  # 74 kiểm tra AnimeVietSub với site thật (cần mạng)
 ./gradlew hhpandaLiveTest       # kiểm tra HHPanda với site thật, gồm proxy HLS 1080P/4K (cần mạng)
+./gradlew animeOnsenLiveTest     # kiểm tra AnimeOnsen với site thật, gồm proxy DASH + phụ đề (cần mạng)
 ./gradlew rule34VideosLiveTest  # kiểm tra Rule34Videos với site thật (cần mạng)
 ./gradlew xvideosLiveTest       # kiểm tra XVideos với site thật (cần mạng)
 ./gradlew dexJar                # build classes rồi D8 → dist/sang765.jar
@@ -87,17 +100,20 @@ Yêu cầu: JDK 17. Gradle wrapper tự tải Gradle 8.14.3; các thư viện (U
 ### Cấu trúc
 
 ```
-src/main/kotlin/tsuki/model/MangaParserSource.kt       enum nguồn (HENTAIZ, ANIMEVIETSUB, HHPANDA, RULE34VIDEOS, XVIDEOS)
+src/main/kotlin/tsuki/model/MangaParserSource.kt       enum nguồn (HENTAIZ, ANIMEVIETSUB, HHPANDA, ANIMEONSEN, RULE34VIDEOS, XVIDEOS)
 src/main/kotlin/tsuki/MangaParserFactory.kt            MangaParserSource.newParser(context)
 src/main/kotlin/tsuki/site/vi/HentaiZParser.kt          parser HentaiZ
 src/main/kotlin/tsuki/site/vi/AnimeVietSubParser.kt     parser AnimeVietSub
 src/main/kotlin/tsuki/site/vi/HHPandaParser.kt          parser HHPanda
 src/main/kotlin/tsuki/site/vi/hhpanda/                  resolver streamfree.vip + proxy HLS loopback
+src/main/kotlin/tsuki/site/en/AnimeOnsenParser.kt       parser AnimeOnsen
+src/main/kotlin/tsuki/site/en/animeonsen/               proxy DASH/phụ đề loopback cho AnimeOnsen
 src/main/kotlin/tsuki/site/en/Rule34VideosParser.kt     parser Rule34Videos
 src/main/kotlin/tsuki/site/en/XVideosParser.kt          parser XVideos
 src/test/kotlin/tsuki/site/vi/HentaiZLiveTest.kt        test sống HentaiZ với MediaLoaderContext giả lập
 src/test/kotlin/tsuki/site/vi/AnimeVietSubLiveTest.kt   test sống AnimeVietSub
 src/test/kotlin/tsuki/site/vi/HHPandaLiveTest.kt        test sống HHPanda
+src/test/kotlin/tsuki/site/en/AnimeOnsenLiveTest.kt     test sống AnimeOnsen
 src/test/kotlin/tsuki/site/en/Rule34VideosLiveTest.kt   test sống Rule34Videos
 src/test/kotlin/tsuki/site/en/XVideosLiveTest.kt        test sống XVideos
 .github/workflows/release.yml                          release tự động cho nhánh main

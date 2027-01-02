@@ -144,7 +144,7 @@ fun main(): Unit = runBlocking {
 	hhpCheck("factory returns wrapper for HHPanda", parser.source == MangaParserSource.HHPANDA)
 	hhpCheck("title is HHPanda", parser.source.title == "HHPanda", parser.source.title)
 	hhpCheck("locale is vi", parser.source.locale == "vi", parser.source.locale)
-	hhpCheck("content type is ANIME", parser.source.contentType == ContentType.ANIME)
+	hhpCheck("content type is DONGHUA", parser.source.contentType == ContentType.DONGHUA)
 	hhpCheck("domain resolves to hhpanda.st", parser.domain == "hhpanda.st", parser.domain)
 	hhpCheck(
 		"sort orders contain NEWEST + POPULARITY + RELEVANCE",

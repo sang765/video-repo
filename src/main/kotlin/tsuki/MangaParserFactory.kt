@@ -2,6 +2,7 @@ package tsuki
 
 import tsuki.core.MediaParserWrapper
 import tsuki.model.MangaParserSource
+import tsuki.site.en.AnimeOnsenParser
 import tsuki.site.en.Rule34VideosParser
 import tsuki.site.en.XVideosParser
 import tsuki.site.vi.AnimeVietSubParser
@@ -12,6 +13,7 @@ public fun MangaParserSource.newParser(context: MediaLoaderContext): MediaParser
 	MangaParserSource.HENTAIZ -> HentaiZParser(context)
 	MangaParserSource.ANIMEVIETSUB -> AnimeVietSubParser(context)
 	MangaParserSource.HHPANDA -> HHPandaParser(context)
+	MangaParserSource.ANIMEONSEN -> AnimeOnsenParser(context)
 	MangaParserSource.RULE34VIDEOS -> Rule34VideosParser(context)
 	MangaParserSource.XVIDEOS -> XVideosParser(context)
 }.let {
