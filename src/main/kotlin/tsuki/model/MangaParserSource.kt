@@ -8,6 +8,7 @@ public enum class MangaParserSource(
 ) : MediaSource {
 	HENTAIZ("HentaiZ", "vi", ContentType.HENTAI, false),
 	ANIMEVIETSUB("AnimeVietSub", "vi", ContentType.ANIME, false),
+	HHPANDA("HHPanda", "vi", ContentType.ANIME, false),
 	RULE34VIDEOS("Rule34Videos", "en", ContentType.HENTAI, false),
 	XVIDEOS("XVideos", "en", ContentType.ADULT_MOVIE, false),
 	;
