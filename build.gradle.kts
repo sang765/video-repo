@@ -12,7 +12,7 @@ plugins {
 group = "org.usanami"
 version = "1.6.0"
 
-val tsukiVersion = "1.2.0"
+val tsukiVersion = "1.3.0"
 
 kotlin {
     jvmToolchain(17)

@@ -1,6 +1,6 @@
 # usanami-plugins
 
-Plugin Tsuki mã nguồn mở cho [Usanami](https://github.com/UsagiApp/Usanami) (package `tsuki.*`, tương thích Unm-Tsuki 1.2.0).
+Plugin Tsuki mã nguồn mở cho [Usanami](https://github.com/UsagiApp/Usanami) (package `tsuki.*`, tương thích Unm-Tsuki 1.3.0).
 
 ## Danh sách plugin
 
@@ -68,7 +68,7 @@ Thủ công (nếu cần): chép jar vào `/data/data/org.draken.usanami/files/p
 
 ## Phát triển
 
-Yêu cầu: JDK 17. Gradle wrapper tự tải Gradle 8.14.3; các thư viện (Unm-Tsuki 1.2.0 qua JitPack, jsoup, okhttp, coroutines, org.json) do Gradle quản lý. Khi có checkout `../Unm-Tsuki` cạnh repo này, build tự dùng nó; truyền `-PuseJitPackTsuki=true` để buộc lấy bản JitPack.
+Yêu cầu: JDK 17. Gradle wrapper tự tải Gradle 8.14.3; các thư viện (Unm-Tsuki 1.3.0 qua JitPack, jsoup, okhttp, coroutines, org.json) do Gradle quản lý. Khi có checkout `../Unm-Tsuki` cạnh repo này, build tự dùng nó; truyền `-PuseJitPackTsuki=true` để buộc lấy bản JitPack.
 
 ```bash
 ./gradlew liveTest              # 60 kiểm tra HentaiZ với site thật (cần mạng)
