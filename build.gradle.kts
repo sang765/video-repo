@@ -10,7 +10,7 @@ plugins {
 }
 
 group = "org.usanami"
-version = "1.7.0"
+version = "1.7.1"
 
 val tsukiVersion = "1.3.0"
 

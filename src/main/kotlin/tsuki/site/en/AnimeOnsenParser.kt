@@ -3,8 +3,10 @@ package tsuki.site.en
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import okhttp3.CookieJar
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -88,6 +90,18 @@ public class AnimeOnsenParser(context: MediaLoaderContext) : PagedMediaParser(
 	@Volatile
 	private var cachedSession: Session? = null
 
+	/**
+	 * Session bootstrap must bypass the app cookie jar: if the jar already holds
+	 * an ao.session cookie (often stale from WebView or a previous run), the
+	 * site skips Set-Cookie on the home page and we would never see a fresh token.
+	 */
+	private val sessionClient: OkHttpClient by lazy {
+		context.httpClient.newBuilder()
+			.cookieJar(CookieJar.NO_COOKIES)
+			.cache(null)
+			.build()
+	}
+
 	private val genresCache = AtomicReference<List<Pair<String, String>>?>(null)
 	private val genresMutex = Mutex()
 	private val genreItemsCache = ConcurrentHashMap<String, List<Media>>()
@@ -130,7 +144,7 @@ public class AnimeOnsenParser(context: MediaLoaderContext) : PagedMediaParser(
 			.build()
 		val token: String
 		val html: String
-		context.httpClient.newCall(request).await().use { response ->
+		sessionClient.newCall(request).await().use { response ->
 			if (!response.isSuccessful) {
 				throw IOException("AnimeOnsen session HTTP ${response.code}")
 			}

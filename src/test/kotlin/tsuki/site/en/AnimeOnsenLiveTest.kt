@@ -1,7 +1,9 @@
 package tsuki.site.en
 
 import kotlinx.coroutines.runBlocking
+import okhttp3.Cookie
 import okhttp3.CookieJar
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -47,9 +49,22 @@ private class AosTestBitmap : Bitmap {
 	override fun drawBitmap(sourceBitmap: Bitmap, src: Rect, dst: Rect) = Unit
 }
 
+/** Mirrors the app jar: returns an existing (stale) ao.session so the site omits Set-Cookie. */
+private class AosStaleCookieJar : CookieJar {
+	private val stale = Cookie.parse(
+		"https://www.animeonsen.xyz/".toHttpUrl(),
+		"ao.session=stale-cookie-value; Path=/",
+	)!!
+
+	override fun loadForRequest(url: HttpUrl): List<Cookie> =
+		if (url.host.endsWith("animeonsen.xyz")) listOf(stale) else emptyList()
+
+	override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = Unit
+}
+
 private class AosTestContext : MediaLoaderContext() {
 
-	override val cookieJar: CookieJar = CookieJar.NO_COOKIES
+	override val cookieJar: CookieJar = AosStaleCookieJar()
 
 	override val httpClient: OkHttpClient = OkHttpClient.Builder()
 		.cookieJar(cookieJar)
