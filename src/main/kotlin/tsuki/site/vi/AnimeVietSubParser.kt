@@ -15,6 +15,7 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import tsuki.MediaLoaderContext
+import tsuki.MediaParserSearchSuggestionProvider
 import tsuki.MediaSourceParser
 import tsuki.config.ConfigKey
 import tsuki.core.PagedMediaParser
@@ -26,6 +27,7 @@ import tsuki.model.MediaListFilter
 import tsuki.model.MediaListFilterCapabilities
 import tsuki.model.MediaListFilterOptions
 import tsuki.model.MediaPage
+import tsuki.model.MediaSearchSuggestion
 import tsuki.model.MediaSource
 import tsuki.model.MediaState
 import tsuki.model.MediaTag
@@ -66,7 +68,7 @@ public class AnimeVietSubParser(context: MediaLoaderContext) : PagedMediaParser(
 	context = context,
 	source = MangaParserSource.ANIMEVIETSUB,
 	pageSize = PAGE_SIZE,
-) {
+), MediaParserSearchSuggestionProvider {
 
 	override val configKeyDomain: ConfigKey.Domain
 		get() = ConfigKey.Domain("animevietsub.zone")
@@ -169,6 +171,40 @@ public class AnimeVietSubParser(context: MediaLoaderContext) : PagedMediaParser(
 			authors = emptySet(),
 			source = source,
 		)
+	}
+
+	override suspend fun getSearchSuggestions(query: String): List<MediaSearchSuggestion> {
+		val trimmed = query.trim()
+		if (trimmed.isEmpty()) return emptyList()
+		val url = buildListUrl(1, defaultSortOrder, MediaListFilter(query = trimmed))
+		val html = fetchPage(url) ?: return emptyList()
+		val doc = Jsoup.parse(html, url.toString())
+		return doc.select("li.TPostMv")
+			.asSequence()
+			.mapNotNull { card ->
+				val media = parseCard(card, url) ?: return@mapNotNull null
+				MediaSearchSuggestion(media = media, subtitle = parseCardSubtitle(card))
+			}
+			.distinctBy { it.media.url }
+			.toList()
+	}
+
+	private fun parseCardSubtitle(card: Element): String? {
+		val episode = parseCardEpisodeLabel(card.selectFirst(".mli-eps")?.text())
+		val quality = card.selectFirst(".Qlty")?.text()?.trim()?.takeIf { it.isNotEmpty() }
+		return listOfNotNull(episode, quality)
+			.takeIf { it.isNotEmpty() }
+			?.joinToString(" • ")
+	}
+
+	private fun parseCardEpisodeLabel(raw: String?): String? {
+		val text = raw?.trim().orEmpty()
+		if (text.isEmpty()) return null
+		val compact = text.replace(Regex("\\s+"), " ").uppercase(Locale.ROOT)
+		if (compact == "HOÀN TẤT" || compact == "HOÀNTẤT") return "Hoàn tất"
+		val digits = Regex("^TẬP\\s*(\\d+)$").find(compact)?.groupValues?.getOrNull(1)
+		if (digits != null) return "Tập $digits"
+		return text.lowercase(Locale.ROOT).replaceFirstChar { it.titlecase(Locale.ROOT) }
 	}
 
 	// endregion

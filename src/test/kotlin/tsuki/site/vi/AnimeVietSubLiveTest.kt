@@ -152,6 +152,30 @@ fun main(): Unit = runBlocking {
 	avsCheck("search page 2 handled", searchPage2.none { p -> searched.any { it.url == p.url } }, "${searchPage2.size} items")
 	println("    first: " + searched.take(3).joinToString(" | ") { it.title })
 
+	println("\n-- search suggestions --")
+	val suggestionProvider = parser.searchSuggestionProvider
+	avsCheck("search suggestion provider exposed through wrapper", suggestionProvider != null)
+	val suggestions = suggestionProvider?.getSearchSuggestions("one piece").orEmpty()
+	avsCheck("search suggestions return results", suggestions.isNotEmpty(), "${suggestions.size}")
+	avsCheck(
+		"search suggestions have title/url/cover",
+		suggestions.all {
+			it.media.title.isNotBlank() &&
+				it.media.url.startsWith("/phim/") &&
+				it.media.coverUrl?.startsWith("https://") == true
+		},
+	)
+	avsCheck(
+		"search suggestions include subtitle",
+		suggestions.any { !it.subtitle.isNullOrBlank() },
+		suggestions.take(3).joinToString { "${it.media.title}=${it.subtitle}" },
+	)
+	avsCheck(
+		"blank query returns no suggestions",
+		suggestionProvider?.getSearchSuggestions("   ").orEmpty().isEmpty(),
+	)
+	println("    sample: " + suggestions.take(3).joinToString(" | ") { "${it.media.title} — ${it.subtitle}" })
+
 	println("\n-- filters: tag --")
 	val tagged = parser.getList(
 		offset = 0,
